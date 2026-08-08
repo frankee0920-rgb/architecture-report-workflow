@@ -5,6 +5,7 @@ const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const PptxGenJS = require('pptxgenjs');
 const { chromium } = require('playwright');
+const { containBox } = require('./image-geometry.cjs');
 
 const [configArg, outputArg, reportArg] = process.argv.slice(2);
 
@@ -90,15 +91,25 @@ async function main() {
         if (style.backgroundImage && style.backgroundImage !== 'none') unsupported.push({ target: objectName, feature: 'background-image/gradient' });
 
         const background = style.backgroundColor;
-        const borderWidth = Math.max(parseFloat(style.borderTopWidth) || 0, parseFloat(style.borderRightWidth) || 0, parseFloat(style.borderBottomWidth) || 0, parseFloat(style.borderLeftWidth) || 0);
+        const borders = {
+          top: { width: parseFloat(style.borderTopWidth) || 0, color: style.borderTopColor },
+          right: { width: parseFloat(style.borderRightWidth) || 0, color: style.borderRightColor },
+          bottom: { width: parseFloat(style.borderBottomWidth) || 0, color: style.borderBottomColor },
+          left: { width: parseFloat(style.borderLeftWidth) || 0, color: style.borderLeftColor }
+        };
         const bgColor = background.match(/rgba?\([^)]*\)/)?.[0] || 'rgba(0,0,0,0)';
         const hasBackground = !/rgba?\(0,\s*0,\s*0,\s*0\)/.test(bgColor) && bgColor !== 'transparent';
-        if (hasBackground || borderWidth > 0) {
-          shapes.push({ box, objectName: `${objectName}-background`, background, borderColor: style.borderTopColor, borderWidth, radius: parseFloat(style.borderTopLeftRadius) || 0, opacity: Number(style.opacity) });
+        const hasBorder = Object.values(borders).some(border => border.width > 0);
+        if (hasBackground || hasBorder) {
+          shapes.push({ box, objectName, background, borders, radius: parseFloat(style.borderTopLeftRadius) || 0, opacity: Number(style.opacity) });
         }
 
         if (tagName === 'IMG') {
-          images.push({ box, objectName, src: element.currentSrc || element.src, fit: style.objectFit || 'contain', alt: element.alt || '', opacity: Number(style.opacity) });
+          images.push({
+            box, objectName, src: element.currentSrc || element.src, fit: style.objectFit || 'contain',
+            naturalWidth: element.naturalWidth, naturalHeight: element.naturalHeight,
+            alt: element.alt || '', opacity: Number(style.opacity)
+          });
           return;
         }
         if (tagName === 'SVG' && element.parentElement?.closest('svg') === null) {
@@ -152,33 +163,79 @@ async function main() {
   const pxPerIn = first.width / slideWidth;
   const warnings = [];
   const unsupported = [];
+  const imageMappings = [];
   let textCount = 0, imageCount = 0, shapeCount = 0, svgCount = 0;
   const toIn = value => Math.max(0, value / pxPerIn);
 
-  for (const sourcePage of pages) {
+  for (const [pageIndex, sourcePage] of pages.entries()) {
     const slide = pptx.addSlide();
     const bg = color(sourcePage.background, 'FFFFFF');
     slide.background = { color: bg.hex, transparency: bg.transparency };
 
     for (const item of sourcePage.shapes) {
       const fill = color(item.background, 'FFFFFF');
-      const line = color(item.borderColor, '000000');
-      const shapeType = item.radius > 1 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect;
-      slide.addShape(shapeType, {
-        x: toIn(item.box.x), y: toIn(item.box.y), w: toIn(item.box.w), h: toIn(item.box.h),
-        fill: { color: fill.hex, transparency: Math.max(fill.transparency, Math.round((1 - item.opacity) * 100)) },
-        line: item.borderWidth > 0 ? { color: line.hex, transparency: line.transparency, width: Math.max(0.25, item.borderWidth * 72 / pxPerIn) } : { color: fill.hex, transparency: 100 },
-        objectName: safeName(item.objectName, 'Background')
-      });
-      shapeCount++;
+      const fillTransparency = Math.max(fill.transparency, Math.round((1 - item.opacity) * 100));
+      if (fillTransparency < 100) {
+        const shapeType = item.radius > 1 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect;
+        slide.addShape(shapeType, {
+          x: toIn(item.box.x), y: toIn(item.box.y), w: toIn(item.box.w), h: toIn(item.box.h),
+          fill: { color: fill.hex, transparency: fillTransparency },
+          line: { color: fill.hex, transparency: 100 },
+          objectName: safeName(`${item.objectName}-background`, 'Background')
+        });
+        shapeCount++;
+      }
+      for (const [side, border] of Object.entries(item.borders)) {
+        if (border.width <= 0) continue;
+        const lineColor = color(border.color, '000000');
+        const lineBox = {
+          top: { x: item.box.x, y: item.box.y, w: item.box.w, h: 0 },
+          right: { x: item.box.x + item.box.w, y: item.box.y, w: 0, h: item.box.h },
+          bottom: { x: item.box.x, y: item.box.y + item.box.h, w: item.box.w, h: 0 },
+          left: { x: item.box.x, y: item.box.y, w: 0, h: item.box.h }
+        }[side];
+        slide.addShape(pptx.ShapeType.line, {
+          x: toIn(lineBox.x), y: toIn(lineBox.y), w: toIn(lineBox.w), h: toIn(lineBox.h),
+          line: { color: lineColor.hex, transparency: lineColor.transparency, width: Math.max(0.25, border.width * 72 / pxPerIn) },
+          objectName: safeName(`${item.objectName}-border-${side}`, 'Border')
+        });
+        shapeCount++;
+      }
     }
 
     for (const item of sourcePage.images) {
       const source = imageSource(item.src);
       if (!source) { unsupported.push({ page: sourcePage.id, target: item.objectName, feature: 'remote-image', src: item.src }); continue; }
       if (source.path && !fs.existsSync(source.path)) { unsupported.push({ page: sourcePage.id, target: item.objectName, feature: 'missing-image', src: source.path }); continue; }
-      const fit = ['cover', 'contain'].includes(item.fit) ? item.fit : 'contain';
-      slide.addImage({ ...source, x: toIn(item.box.x), y: toIn(item.box.y), w: toIn(item.box.w), h: toIn(item.box.h), sizing: { type: fit, w: toIn(item.box.w), h: toIn(item.box.h) }, transparency: Math.round((1 - item.opacity) * 100), altText: item.alt, objectName: safeName(item.objectName, 'Image') });
+      if (!(item.naturalWidth > 0 && item.naturalHeight > 0)) {
+        unsupported.push({ page: sourcePage.id, target: item.objectName, feature: 'missing-natural-image-size', src: item.src });
+        continue;
+      }
+      const fit = ['cover', 'contain', 'fill'].includes(item.fit) ? item.fit : item.fit === 'scale-down' ? 'contain' : 'contain';
+      const objectName = safeName(item.objectName, 'Image');
+      const sourceRatio = item.naturalWidth / item.naturalHeight;
+      const frameRatio = item.box.w / item.box.h;
+      const common = { ...source, transparency: Math.round((1 - item.opacity) * 100), altText: item.alt, objectName };
+      if (fit === 'contain') {
+        const display = containBox(item.box, item.naturalWidth, item.naturalHeight);
+        slide.addImage({ ...common, x: toIn(display.x), y: toIn(display.y), w: toIn(display.w), h: toIn(display.h) });
+      } else if (fit === 'cover') {
+        slide.addImage({
+          ...common,
+          x: toIn(item.box.x), y: toIn(item.box.y),
+          w: item.naturalWidth / pxPerIn, h: item.naturalHeight / pxPerIn,
+          sizing: { type: 'cover', w: toIn(item.box.w), h: toIn(item.box.h) }
+        });
+      } else {
+        slide.addImage({ ...common, x: toIn(item.box.x), y: toIn(item.box.y), w: toIn(item.box.w), h: toIn(item.box.h) });
+      }
+      imageMappings.push({
+        pageIndex: pageIndex + 1, pageId: sourcePage.id, objectName, src: item.src, mode: fit,
+        naturalWidth: item.naturalWidth, naturalHeight: item.naturalHeight, sourceRatio, frameRatio,
+        expectedShapeRatio: fit === 'contain' ? sourceRatio : frameRatio,
+        expectCrop: fit === 'cover' && Math.abs(sourceRatio - frameRatio) / sourceRatio > 0.01,
+        intentionalStretch: fit === 'fill'
+      });
       imageCount++;
     }
 
@@ -214,7 +271,7 @@ async function main() {
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   await pptx.writeFile({ fileName: outputPath });
   const report = {
-    ok: unsupported.filter(item => ['remote-image','missing-image'].includes(item.feature)).length === 0,
+    ok: unsupported.filter(item => ['remote-image','missing-image','missing-natural-image-size'].includes(item.feature)).length === 0,
     verified: false,
     package: configPath,
     pptx: outputPath,
@@ -222,6 +279,8 @@ async function main() {
     slideCount: pages.length,
     slideSize: { widthInches: slideWidth, heightInches: slideHeight, ratio },
     editableObjects: { text: textCount, images: imageCount, shapes: shapeCount, svg: svgCount },
+    imageMappings,
+    aspectPolicy: { tolerance: 0.01, contain: 'preserve-ratio-no-crop', cover: 'preserve-ratio-with-crop', fill: 'explicit-stretch' },
     warnings,
     unsupported
   };
