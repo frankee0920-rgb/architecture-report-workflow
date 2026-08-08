@@ -86,6 +86,14 @@ git push -u origin agent/describe-the-change
 
 当前为早期可用版本，重点支持静态建筑汇报。动画、视频、SmartArt、复杂数据图表和所有浏览器特效的完全等价转换不在当前保证范围内。
 
+## Upstream and attribution
+
+InDesign 集成及固定分页 HTML starter 的部分内容来源于并改写自 [zhanglongxiao111/indesign-cli](https://github.com/zhanglongxiao111/indesign-cli)，其上游许可证为 MIT，版权声明为 `Copyright (c) 2025 lucdesign`。
+
+完整来源映射、直接复制文件、派生范围和保留的 MIT 文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
 ## License
 
-仓库所有者尚未选择开源许可证。在许可证加入前，代码可供查看、测试和提交改进，但再分发与商用权限尚未被明确授予。
+仓库所有者尚未为本项目的原创新增部分选择项目级许可证。在许可证加入前，这些新增内容可供查看、测试和提交改进，但再分发与商用权限尚未被明确授予。
+
+第三方或派生内容继续适用其原始许可证；InDesign CLI 上游的 MIT 许可和归属已经保存在 [第三方声明](THIRD_PARTY_NOTICES.md) 与 [许可证副本](LICENSES/indesign-cli-MIT.txt) 中。
