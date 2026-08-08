@@ -26,6 +26,9 @@ if ($node) {
         if ($LASTEXITCODE -ne 0) { throw "Node syntax validation failed: $($script.FullName)" }
         Write-Output "Validated Node syntax: $($script.FullName)"
     }
+    $geometryTest = Join-Path $skillsRoot 'powerpoint-cli\scripts\test-image-geometry.cjs'
+    & $node.Source $geometryTest
+    if ($LASTEXITCODE -ne 0) { throw 'PowerPoint image geometry tests failed.' }
 } else {
     Write-Warning 'Node.js was not found; skipped .cjs syntax checks.'
 }
