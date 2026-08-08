@@ -1,0 +1,4 @@
+interface:
+  display_name: "PowerPoint CLI"
+  short_description: "把已确认的固定分页 HTML 转为可编辑 PowerPoint"
+  default_prompt: "使用 $powerpoint-cli 把已确认的固定分页 HTML 转为可编辑 PPTX 并核查。"

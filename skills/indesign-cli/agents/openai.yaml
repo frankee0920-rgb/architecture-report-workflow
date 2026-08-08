@@ -1,0 +1,4 @@
+interface:
+  display_name: "InDesign CLI"
+  short_description: "把已确认 HTML 构建为 InDesign 并核查出版文件"
+  default_prompt: "使用 $indesign-cli 把已确认的固定分页 HTML 构建为经过核查的 InDesign 文件。"

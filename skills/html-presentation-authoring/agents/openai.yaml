@@ -1,0 +1,4 @@
+interface:
+  display_name: "HTML 演示文稿创作"
+  short_description: "生成、审阅批注并确认固定分页 HTML 演示文稿作者包"
+  default_prompt: "使用 $html-presentation-authoring 根据已确认大纲生成并审阅固定分页 HTML。"

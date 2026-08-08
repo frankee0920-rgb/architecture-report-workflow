@@ -1,0 +1,4 @@
+interface:
+  display_name: "建筑汇报讨论稿"
+  short_description: "在正式排版前梳理建筑方案逻辑、图文关系与页面级汇报大纲"
+  default_prompt: "Use $architecture-report-planner to discuss my architectural project and produce a confirmed report outline before layout."
